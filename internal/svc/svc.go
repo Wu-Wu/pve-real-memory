@@ -213,7 +213,7 @@ func Install(o *Ops) error {
 	case applied:
 		o.logf("vmstatus patch applied (verified with perl -c, backup under %s)", o.Layout.PatchBackupDir)
 	default:
-		o.logf("vmstatus patch already applied")
+		o.logf("vmstatus patch up to date")
 	}
 
 	// unit + apt hook

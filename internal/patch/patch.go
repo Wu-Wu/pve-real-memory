@@ -187,25 +187,63 @@ func findInsertion(content string) (pos int, indent string, fallback bool, err e
 	return idx + m[0] + 1, indent, false, nil
 }
 
-// Apply installs the hook unless already present. It is idempotent,
-// verifies the result and reverts on verification failure.
+// stripOurBlock removes the installed hook by line ranges: the BEGIN
+// line plus the blank separator the template prepends (only when the
+// preceding line is blank), through the END line and its newline. Unlike
+// a regex over free text this cannot weld the anchor line to "return".
+func stripOurBlock(content string) (string, bool, error) {
+	i := strings.Index(content, BeginMarker)
+	if i == -1 {
+		return content, false, nil
+	}
+	lineStart := strings.LastIndex(content[:i], "\n") + 1
+	regionStart := lineStart
+	// a blank line right above the BEGIN line is the template's blank
+	// separator: one \n terminates the previous line, two means empty
+	if lineStart >= 2 && content[lineStart-1] == '\n' && content[lineStart-2] == '\n' {
+		regionStart = lineStart - 1
+	}
+	e := strings.Index(content[i:], EndMarker)
+	if e == -1 {
+		return content, false, errors.New("BEGIN marker without END marker; refusing to edit")
+	}
+	regionEnd := i + e + len(EndMarker)
+	if regionEnd < len(content) && content[regionEnd] == '\n' {
+		regionEnd++
+	}
+	return content[:regionStart] + content[regionEnd:], true, nil
+}
+
+// Apply installs the hook, converging whatever is installed to the
+// freshly rendered block: an outdated block from an older binary is
+// rewritten, an identical one is a no-op (no write, no service churn).
+// It verifies the result and reverts on verification failure.
 func (e *Engine) Apply() (applied bool, fallback bool, err error) {
 	raw, err := e.read()
 	if err != nil {
 		return false, false, fmt.Errorf("read %s: %w", e.Path, err)
 	}
 	content := string(raw)
-	if strings.Contains(content, BeginMarker) {
-		return false, false, nil // already patched
+
+	// Converge: strip our own block (possibly from an older release),
+	// re-insert the current render, and only write when the text
+	// actually changed. Marker presence alone must never be treated as
+	// "done" — the block content evolves between versions.
+	base, _, err := stripOurBlock(content)
+	if err != nil {
+		return false, false, err
 	}
 
-	pos, indent, fb, err := findInsertion(content)
+	pos, indent, fb, err := findInsertion(base)
 	if err != nil {
 		return false, false, err
 	}
 
 	block := Block(indent, e.TTLSeconds, e.OverrideDir)
-	newContent := content[:pos] + block + content[pos:]
+	newContent := base[:pos] + block + base[pos:]
+	if newContent == content {
+		return false, false, nil // already up to date
+	}
 
 	if err := e.writeVerified([]byte(content), []byte(newContent)); err != nil {
 		return false, false, err
