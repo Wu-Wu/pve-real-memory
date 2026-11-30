@@ -198,7 +198,7 @@ func TestDetectOS(t *testing.T) {
 		{OSInfo{ID: "debian", Name: "Debian GNU/Linux", KernelRelease: "6.12.115+deb13.1-cloud-amd64"}, "linux"},
 		{OSInfo{ID: "ubuntu", Name: "Ubuntu", KernelRelease: "6.8.0-151-generic",
 			KernelVersion: "#151-Ubuntu SMP PREEMPT_DYNAMIC Wed Nov 11 01:28:36 UTC 2026",
-			Version: "24.04.5 LTS (Noble Numbat)"}, "linux"}, // Ubuntu 24.04.5 agent
+			Version:       "24.04.5 LTS (Noble Numbat)"}, "linux"}, // Ubuntu 24.04.5 agent
 		// Talos 1.13 agent: kernel-* fields ONLY, no id/name at all.
 		{OSInfo{KernelRelease: "6.18.57-talos"}, "talos"},
 		// synthetic shapes:
