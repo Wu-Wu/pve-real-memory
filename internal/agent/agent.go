@@ -458,15 +458,11 @@ func (a *Agent) watchdog(now time.Time) {
 	}
 	a.lastWdAt = now
 
-	switch a.PatchOK() {
-	case patch.Applied:
-		return
-	case patch.FileMissing:
+	if a.PatchOK() == patch.FileMissing {
 		a.Log.Warn("QemuServer.pm not found; not a PVE host or wrong path")
 		return
 	}
 
-	a.Log.Warn("vmstatus patch missing (Proxmox update?); re-applying")
 	eng := &patch.Engine{
 		Path:        pmPath(),
 		OverrideDir: a.cfg.OverrideDir,
@@ -485,6 +481,7 @@ func (a *Agent) watchdog(now time.Time) {
 		return
 	}
 	if applied {
+		a.Log.Warn("vmstatus patch re-applied (missing after a Proxmox update, or outdated)")
 		if fallback {
 			a.Log.Warn("patch applied via fallback anchor; please review the diff")
 		}

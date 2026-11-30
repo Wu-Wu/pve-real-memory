@@ -82,6 +82,53 @@ func TestApplyIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestApplyUpgradesStaleBlock: a block from an older release carries the
+// same markers but different code (here the buggy -M TTL check). Apply
+// must converge it to the current render, not skip on marker presence.
+func TestApplyUpgradesStaleBlock(t *testing.T) {
+	body := "    {\n" +
+		"        my $prm_ttl_days = 120 / 86400;\n" +
+		"        next if -M $prm_file > $prm_ttl_days;\n" +
+		"    }\n" +
+		"    " + EndMarker + "\n\n"
+	shapes := map[string]string{
+		// real-world v0.2.1 shape: blank line above BEGIN (template's)
+		"blank-above": "\n    " + BeginMarker + "\n" + body,
+		// hand-made/stressed shape: block welded right under the anchor
+		"no-blank-above": "    " + BeginMarker + "\n" + body,
+	}
+	for name, stale := range shapes {
+		t.Run(name, func(t *testing.T) {
+			orig := strings.Replace(fixture(t, "vmstatus-9.3.pl"),
+				"\n    return $res;", stale+"    return $res;", 1)
+			e := newTestEngine(t, orig, func(string) error { return nil })
+
+			applied, _, err := e.Apply()
+			if err != nil || !applied {
+				t.Fatalf("Apply over stale block = (%v, %v)", applied, err)
+			}
+			raw, _ := os.ReadFile(e.Path)
+			got := string(raw)
+			if strings.Contains(got, "prm_ttl_days") || strings.Contains(got, "-M $prm_file") {
+				t.Error("stale block survived the upgrade")
+			}
+			if !strings.Contains(got, "prm_ttl_seconds") || !strings.Contains(got, "@prm_st") {
+				t.Error("fresh block not installed over stale one")
+			}
+			if n := strings.Count(got, BeginMarker); n != 1 {
+				t.Errorf("BeginMarker x%d, want exactly 1", n)
+			}
+			if a, _, err := e.Apply(); err != nil || a {
+				t.Fatalf("second apply must no-op: (%v, %v)", a, err)
+			}
+			raw2, _ := os.ReadFile(e.Path)
+			if string(raw) != string(raw2) {
+				t.Error("second apply modified the file")
+			}
+		})
+	}
+}
+
 func TestRemoveRestoresOriginal(t *testing.T) {
 	for _, name := range fixtures {
 		t.Run(name, func(t *testing.T) {
