@@ -216,3 +216,36 @@ func TestBlockCompilesWithPerlIfAvailable(t *testing.T) {
 		t.Fatalf("generated perl block does not compile: %v\n%s", err, out)
 	}
 }
+
+// TestBlockFreshnessInLongLivedProcess is the regression for the -M trap:
+// in a long-running process -M is relative to the process start time, so
+// an override file written AFTER the daemon started had a negative age
+// and passed any TTL forever (an expired file kept being applied until a
+// service restart). The block must use stat mtime + time() instead.
+func TestBlockFreshnessInLongLivedProcess(t *testing.T) {
+	perl, err := exec.LookPath("perl")
+	if err != nil {
+		t.Skip("no perl")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "7.mem"), []byte("1079779328"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	block := Block("    ", 1, dir) // TTL = 1s
+	src := "sub vmstatus {\n    my $res = shift;\n" + block + "    return $res;\n}\n" +
+		"my $a = vmstatus({7=>{mem=>0}})->{7}{mem};\n" +
+		"sleep 2;\n" + // one long-lived process lives past the TTL
+		"my $b = vmstatus({7=>{mem=>0}})->{7}{mem};\n" +
+		"print \"$a|$b\\n\";\n"
+	tmp := filepath.Join(t.TempDir(), "daemon.pl")
+	if err := os.WriteFile(tmp, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(perl, tmp).CombinedOutput()
+	if err != nil {
+		t.Fatalf("perl: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "1079779328|0" {
+		t.Errorf("fresh file must apply, expired file must not; got %q, want %q", got, "1079779328|0")
+	}
+}

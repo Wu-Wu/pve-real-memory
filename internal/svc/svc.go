@@ -242,8 +242,9 @@ func Install(o *Ops) error {
 		return err
 	}
 	// Reload the perl services so the patch takes effect now, not on
-	// the next pvestatd restart.
-	if err := o.run("systemctl", "try-restart", "--no-block", "pvestatd", "pvedaemon"); err != nil {
+	// the next service restart; pveproxy matters most — its pre-forked
+	// workers answer the GUI and cache the module copy.
+	if err := o.run("systemctl", "try-restart", "--no-block", "pvestatd", "pvedaemon", "pveproxy"); err != nil {
 		o.logf("WARNING: %v (restart pvestatd/pvedaemon manually)", err)
 	}
 	o.logf("installed. check: systemctl status %s && journalctl -u %s -f", paths.ServiceName, paths.ServiceName)
@@ -283,7 +284,7 @@ func Uninstall(o *Ops, purge bool) error {
 	}
 	if removed {
 		o.logf("vmstatus patch removed (perl -c verified)")
-		_ = o.run("systemctl", "try-restart", "--no-block", "pvestatd", "pvedaemon")
+		_ = o.run("systemctl", "try-restart", "--no-block", "pvestatd", "pvedaemon", "pveproxy")
 	} else {
 		o.logf("vmstatus patch was not present")
 	}
@@ -351,7 +352,7 @@ func Repair(o *Ops, hook bool) error {
 		o.logf("WARNING: applied via fallback anchor; review the diff")
 	}
 	if applied {
-		if err := o.run("systemctl", "try-restart", "--no-block", "pvestatd", "pvedaemon"); err != nil {
+		if err := o.run("systemctl", "try-restart", "--no-block", "pvestatd", "pvedaemon", "pveproxy"); err != nil {
 			o.logf("WARNING: %v", err)
 		}
 		if !hook {

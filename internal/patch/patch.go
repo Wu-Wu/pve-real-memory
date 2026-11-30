@@ -58,11 +58,16 @@ var (
 const blockTemplate = `
 %[1]s%[3]s
 %[1]s{
-%[1]s    my $prm_ttl_days = %[2]d / 86400;
+%[1]s    my $prm_ttl_seconds = %[2]d;
 %[1]s    foreach my $prm_vmid (keys %%$res) {
 %[1]s        my $prm_file = "%[4]s/$prm_vmid.mem";
 %[1]s        next if ! -f $prm_file;
-%[1]s        next if -M $prm_file > $prm_ttl_days;
+%[1]s        # NOT -M: in a long-running daemon -M is relative to the
+%[1]s        # process start time (perlfunc), so files written after the
+%[1]s        # daemon started are negative-age and look fresh forever.
+%[1]s        my @prm_st = stat($prm_file);
+%[1]s        next if !\@prm_st;
+%[1]s        next if time() - $prm_st[9] > $prm_ttl_seconds;
 %[1]s        if (open(my $prm_fh, '<', $prm_file)) {
 %[1]s            my $prm_val = <$prm_fh>;
 %[1]s            close($prm_fh);
