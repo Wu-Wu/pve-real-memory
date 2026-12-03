@@ -342,7 +342,7 @@ func (a *Agent) fetchTalos(s config.Source, vmid int) (int64, error) {
 			if host == "" {
 				ip, err := a.QGAIPv4(vmid)
 				if err != nil {
-					return 0, fmt.Errorf("talos vmid %d: meminfo endpoint address unknown — the agent reports no IPv4 (%w); run the meminfo-service extension with working guest-get-network-interfaces, or set host: on the source", vmid, err)
+					return 0, fmt.Errorf("talos vmid %d: meminfo endpoint address unknown — the agent reports no IPv4 (%w); run the meminfo-service extension with working guest-get-network-interfaces, or set host: (IP or IP:port) on the source", vmid, err)
 				}
 				host = ip
 				e.host = ip
@@ -351,7 +351,11 @@ func (a *Agent) fetchTalos(s config.Source, vmid int) (int64, error) {
 				}
 			}
 		}
-		url = fmt.Sprintf("http://%s:%d%s", host, config.DefaultTalosPort, config.DefaultTalosPath)
+		hp, err := config.TalosHostPort(host)
+		if err != nil {
+			return 0, fmt.Errorf("talos vmid %d: %w", vmid, err)
+		}
+		url = "http://" + hp + config.DefaultTalosPath
 	}
 
 	out, err := a.HTTPFetch(httpc.Options{

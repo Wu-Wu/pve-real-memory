@@ -149,9 +149,13 @@ sources:
     host: 10.0.5.23        # → http://10.0.5.23:1027/meminfo
 ```
 
-`url:` overrides the endpoint wholesale (custom port, TLS, token via
-`headers:`); `method: http` with `host:`/`url:` is the same channel for
-nodes declared without `os:`.
+The listen port is configurable in meminfo-service ≥ v0.1.5 (a `PORT`
+environment variable via an `ExtensionServiceConfig` document, no image
+rebuild). Write the port into the host when a cluster uses one other
+than the default — `host: 10.0.5.23:1127` — plain hosts fall back to
+1027. `url:` overrides the endpoint wholesale (custom port, TLS, token
+via `headers:`); `method: http` with `host:`/`url:` is the same channel
+for nodes declared without `os:`.
 
 > Note: agent builds differ in supported RPCs — real-world examples:
 > Talos 1.13 reports only `kernel-release` (detected via the `-talos`

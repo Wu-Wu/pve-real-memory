@@ -7,7 +7,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,8 +122,9 @@ type Source struct {
 	User       string `yaml:"user"`
 	PrivateKey string `yaml:"privateKey"`
 
-	// HTTP transport fields. URL defaults to http://<host>:1027/meminfo,
-	// the meminfo-service Talos extension endpoint.
+	// HTTP transport fields. URL wins; otherwise the endpoint is built
+	// from host, which may carry an explicit port ("10.0.5.23:1127") —
+	// without one, the meminfo-service default 1027 applies.
 	URL      string            `yaml:"url"`
 	Token    string            `yaml:"token"`
 	Headers  map[string]string `yaml:"headers"`
@@ -313,6 +316,12 @@ func (c *Config) Validate() error {
 				errs = append(errs, tag+": http method requires url or host")
 			}
 		}
+		if s.URL == "" && s.Host != "" && (s.Method == MethodHTTP || s.OS == OSTalos) {
+			// host feeds the meminfo URL here; ssh hosts are dialed as-is
+			if _, err := TalosHostPort(s.Host); err != nil {
+				errs = append(errs, tag+": "+err.Error())
+			}
+		}
 	}
 
 	if len(errs) > 0 {
@@ -331,13 +340,36 @@ func (c *Config) StrictHostKeys() bool {
 	return c.SSH.StrictHostKeys != nil && *c.SSH.StrictHostKeys
 }
 
+// TalosHostPort resolves the "host:port" part of a meminfo endpoint.
+// A bare host gets the meminfo-service default port; "host:port" is
+// passed through (meminfo-service ≥ v0.1.5 listens on $PORT, set via
+// an ExtensionServiceConfig document). Bare or bracketed IPv6 works in
+// both forms.
+func TalosHostPort(host string) (string, error) {
+	if host == "" {
+		return "", errors.New("host is empty")
+	}
+	if _, port, err := net.SplitHostPort(host); err == nil {
+		if n, cerr := strconv.Atoi(port); cerr != nil || n < 1 || n > 65535 {
+			return "", fmt.Errorf("invalid port in host %q", host)
+		}
+		return host, nil
+	}
+	return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(DefaultTalosPort)), nil
+}
+
 // SourceURL resolves the HTTP endpoint for a source: explicit url wins,
-// otherwise the meminfo-service default is built from host.
+// otherwise host (+ optional ":port") builds a meminfo-service URL.
+// Invalid hosts yield "" — Validate rejects them before polling.
 func SourceURL(s *Source) string {
 	if s.URL != "" {
 		return s.URL
 	}
-	return fmt.Sprintf("http://%s:%d%s", s.Host, DefaultTalosPort, DefaultTalosPath)
+	hp, err := TalosHostPort(s.Host)
+	if err != nil {
+		return ""
+	}
+	return "http://" + hp + DefaultTalosPath
 }
 
 // Enabled reports whether a source is active.
