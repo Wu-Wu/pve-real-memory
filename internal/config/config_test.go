@@ -196,3 +196,58 @@ sources:
 		t.Errorf("talos os lost: %+v", cfg.Sources)
 	}
 }
+
+func TestTalosHostPort(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"10.0.5.23", "10.0.5.23:1027", false},         // default port
+		{"10.0.5.23:1127", "10.0.5.23:1127", false},    // explicit passthrough
+		{"node1.example", "node1.example:1027", false}, // name, default port
+		{"node1.example:1127", "node1.example:1127", false},
+		{"fe80::1", "[fe80::1]:1027", false},   // bare IPv6 gets brackets
+		{"[fe80::1]", "[fe80::1]:1027", false}, // already bracketed
+		{"[fe80::1]:1127", "[fe80::1]:1127", false},
+		{"", "", true},
+		{"10.0.5.23:abc", "", true},
+		{"10.0.5.23:0", "", true},
+		{"10.0.5.23:70000", "", true},
+	}
+	for _, c := range cases {
+		got, err := TalosHostPort(c.in)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("TalosHostPort(%q) = %q, want error", c.in, got)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("TalosHostPort(%q) = %q, %v; want %q", c.in, got, err, c.want)
+		}
+	}
+}
+
+func TestSourceURLExplicitPort(t *testing.T) {
+	cfg, err := Parse([]byte(`
+sources:
+  - vmid: 781
+    os: talos
+    host: 10.0.5.23:1127
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got := SourceURL(&cfg.Sources[0]); got != "http://10.0.5.23:1127/meminfo" {
+		t.Errorf("SourceURL = %q", got)
+	}
+	if _, err := Parse([]byte(`
+sources:
+  - vmid: 782
+    os: talos
+    host: 10.0.5.23:notaport
+`)); err == nil {
+		t.Error("invalid host:port must fail validation")
+	}
+}

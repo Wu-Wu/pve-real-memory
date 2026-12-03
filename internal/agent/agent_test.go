@@ -314,6 +314,31 @@ autoDiscovery:
 	}
 }
 
+// An explicit host: may carry the port (meminfo-service ≥ v0.1.5 is
+// configurable via PORT): the bare 1027 is only the fallback.
+func TestTalosExplicitHostPort(t *testing.T) {
+	a, _ := testAgent(t, `
+interval: 1s
+overrideDir: "@OVR@"
+sources:
+  - vmid: 777
+    os: talos
+    host: 10.0.5.23:1127
+`)
+	a.QGAExec = func(int, string, []string) (string, error) {
+		panic("must not exec")
+	}
+	var gotURL string
+	a.HTTPFetch = func(o httpc.Options) (string, error) {
+		gotURL = o.URL
+		return `{"total":2000,"avail":500,"used":1500}`, nil
+	}
+	a.cycle(context.Background())
+	if gotURL != "http://10.0.5.23:1127/meminfo" {
+		t.Errorf("endpoint url = %q, want explicit port", gotURL)
+	}
+}
+
 // The meminfo endpoint is the ONLY Talos channel (no shell, no
 // guest-exec in the Talos agent): any failure is an error, nothing is
 // written, and the agent is never exec'd.
@@ -350,7 +375,7 @@ sources:
 	a.HTTPFetch = func(httpc.Options) (string, error) { t.Fatal("must not fetch without a host"); return "", nil }
 	a.QGAIPv4 = func(int) (string, error) { return "", errors.New("rpc blocked") }
 	a.cycle(context.Background())
-	if !strings.Contains(logBuf.String(), "set host: on the source") {
+	if !strings.Contains(logBuf.String(), "set host: (IP or IP:port) on the source") {
 		t.Errorf("expected actionable host error, got tail: %s", logBuf.String()[max(0, len(logBuf.String())-400):])
 	}
 }

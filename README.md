@@ -22,8 +22,11 @@ One static Go binary per Proxmox node plus one YAML config:
    `PVE::QemuServer::vmstatus()` (verified with `perl -c`, backed up,
    exactly reversible). The block replaces a VM's `mem` with the content
    of `/run/pve-real-memory/<vmid>.mem` when that file is fresh (≤ 120
-   s old). Root-only `0700` directory, atomic writes — stale data ages
-   out on its own, nothing freezes.
+   s old, age checked via `stat`/`time()` so it is exact even inside
+   long-running daemons). The store is a `0755` runtime dir with `0644`
+   files (only root writes; the hook must stay readable by the
+   `www-data` pveproxy workers that serve the GUI), on tmpfs — stale
+   data ages out on its own and nothing survives a reboot.
 2. **Daemon** — fetches real usage from every VM (5 s cadence, parallel)
    over the best transport:
    | transport | guests | what runs where |
@@ -34,9 +37,12 @@ One static Go binary per Proxmox node plus one YAML config:
    Windows uses PowerShell `Get-CimInstance Win32_OperatingSystem`
    (`wmic` is gone from current Windows 11 builds).
    Linux math is `MemTotal − MemAvailable` — cache is not "used".
-3. **Visibility** — `pvestatd` calls `vmstatus(full)`, so the GUI,
-   `status/current` and RRD graphs all pick the corrected value up
-   (within ~30 s, the pvestatd interval).
+3. **Visibility** — the hook lives inside `vmstatus()` itself, which
+   `pveproxy` evaluates on every `status/current` call, so the GUI
+   reflects changes within its normal 1–2 s polling; RRD graphs follow
+   `pvestatd`'s next collection. Because pveproxy pre-forks its workers,
+   installs and repairs restart `pvestatd`, `pvedaemon` and `pveproxy`
+   together.
 
 ## Deploy
 
@@ -64,8 +70,9 @@ install -m 0755 pve-real-memory-linux-* /usr/local/bin/pve-real-memory
   on) — edits are picked up live, no restart;
 - generates an ed25519 monitoring key and prints the `authorized_keys`
   line for SSH-monitored guests;
-- applies the Perl patch, installs the systemd unit and an apt
-  Post-Invoke hook, restarts `pvestatd`/`pvedaemon`;
+- applies the Perl patch (an older block from a previous release is
+  rewritten in place), installs the systemd unit and an apt Post-Invoke
+  hook, restarts `pvestatd`/`pvedaemon`/`pveproxy`;
 - detects and tears down a legacy `proxmox-rmem` install automatically
   (its files are archived under `/var/lib/pve-real-memory/legacy-backup/`,
   nothing is restored over newer PVE files; the legacy **config stays in
@@ -77,6 +84,7 @@ Check it:
 pve-real-memory doctor          # config/keys/hooks, read-only
 pve-real-memory once            # one fetch pass, per-VM report
 pve-real-memory status          # patch/service/overrides
+pve-real-memory repair          # re-verify/re-apply the patch by hand
 journalctl -u pve-real-memory -f
 ```
 
@@ -111,38 +119,50 @@ ssh:
 sources:                # explicit wins over auto-discovery
   - vmid: 101
     method: ssh
-    os: freebsd         # linux | freebsd | talos | auto (qga only)
+    os: freebsd         # linux | freebsd | windows | talos | auto (qga only)
     host: 10.10.10.11
     user: monitor       # per-VM ssh user (root is often forbidden)
     port: 2022          # per-VM port; privateKey works too
   - vmid: 303
-    method: http        # Talos node without QGA, pinned explicitly
-    host: 192.168.2.30
+    os: talos           # meminfo endpoint; host: is required unless the
+    host: 192.168.2.30  # agent reports the node's IPv4 (see below)
 ```
 
 ### Talos guests
 
-Talos is auto-discovered like any other VM **when the qemu-guest-agent
-system extension is present**: `guest-get-osinfo` is mapped to
-`os: talos` (real agents report only `kernel-release: X-talos`, without
-`id`/`name`), collection then goes to the
-[`meminfo-service`](https://github.com/Wu-Wu/meminfo-service)
-extension endpoint at `http://<agent-reported-IPv4>:1027/meminfo`
-(the IP is cached with the discovery entry; a `host:` on the source pins
-it explicitly). The endpoint is the **only** Talos channel — the guest
-has no shell and the agent allows no `guest-exec`, which is exactly why
-the endpoint exists. When it is unreachable the daemon logs the error
-and writes nothing: the hook's TTL leaves the host view in place.
-`guest-get-network-interfaces` is best effort; deployments that block
-that RPC pin the address with `host:`. Nodes without the agent are
-declared with `method: http` (SSH is not usable there either).
+Talos nodes need two system extensions: `qemu-guest-agent` (identity,
+discovery) and [`meminfo-service`](https://github.com/Wu-Wu/meminfo-service)
+(the numbers). Collection uses **only** the meminfo endpoint —
+`http://<node-ip>:1027/meminfo` — because the guest has no shell and the
+agent allows no `guest-exec`. Identity comes from
+`guest-get-osinfo` (`kernel-release: X-talos`), so a node with the agent
+but no `sources:` entry is auto-detected; the endpoint address, however,
+comes from `guest-get-network-interfaces` — which many Talos agent
+builds do not serve. When the address cannot be derived the daemon says
+so and writes nothing (the hook's TTL leaves the host view in place);
+pin the node explicitly instead:
+
+```yaml
+sources:
+  - vmid: 781
+    os: talos
+    host: 10.0.5.23        # → http://10.0.5.23:1027/meminfo
+```
+
+The listen port is configurable in meminfo-service ≥ v0.1.5 (a `PORT`
+environment variable via an `ExtensionServiceConfig` document, no image
+rebuild). Write the port into the host when a cluster uses one other
+than the default — `host: 10.0.5.23:1127` — plain hosts fall back to
+1027. `url:` overrides the endpoint wholesale (custom port, TLS, token
+via `headers:`); `method: http` with `host:`/`url:` is the same channel
+for nodes declared without `os:`.
 
 > Note: agent builds differ in supported RPCs — real-world examples:
 > Talos 1.13 reports only `kernel-release` (detected via the `-talos`
-> suffix); some Windows agent builds lack `guest-get-osinfo` entirely
-> (they need an explicit `os: windows` on the source). Auto-discovery
-> skips guests whose identity the agent cannot report; the skipped VM
-> is visible with `logLevel: debug`.
+> suffix) and no network interfaces; some Windows agent builds lack
+> `guest-get-osinfo` entirely (they need an explicit `os: windows` on
+> the source). Auto-discovery skips guests whose identity the agent
+> cannot report; the skipped VM is visible with `logLevel: debug`.
 
 ### SSH host keys
 
@@ -166,9 +186,10 @@ monitor user (both collectors, `cat /proc/meminfo` and the FreeBSD
 
 `/etc/apt/apt.conf.d/99-pve-real-memory` re-applies the hook after any
 apt transaction that overwrote `QemuServer.pm`; the daemon's watchdog is
-a second line of defense (locked, `perl -c`-verified, auto-reverts on a
-failed check). The hook never returns non-zero — apt can't break because
-of it.
+a second line of defense — every minute it verifies the block against
+the current release's render and refreshes it if it is stale or gone
+(locked, `perl -c`-verified, auto-reverts on a failed check). The hook
+never returns non-zero — apt can't break because of it.
 
 ### proxmox-rmem-helper
 
@@ -238,12 +259,18 @@ make tag TAG=v1.0.0    # git tag -a v1.0.0
 make build             # bin/*-linux-* now report "v1.0.0"
 ```
 
-`make version` prints what the next build will embed.
+`make version` prints what the next build will embed. Pushing a `v*`
+tag makes `.github/workflows/build-release.yml` run the same checks,
+build both architectures (arm64 natively) and publish the GitHub
+release with its binaries and changelog.
 
 ## Security notes
 
-- Override store is a root-only `0700` runtime dir with `0600` files,
-  written atomically — no `/tmp`, no symlink race, no forged values.
+- Override store is a `0755` tmpfs runtime dir with `0644` files —
+  only this daemon writes them (atomically, no `/tmp`, no symlink
+  race); the read side is world-readable on purpose because the Perl
+  hook runs as `www-data` in pveproxy workers. Values are plain
+  integers validated at both ends.
 - SSH: strict host keys by default, key permissions enforced, overall
   deadline on every dial/handshake/command.
 - HTTP: TLS verified unless you opt in per source; response size capped;

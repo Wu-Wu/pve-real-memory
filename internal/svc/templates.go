@@ -69,7 +69,8 @@ http:
 # ssh/http sources need host:; each ssh source may override user/port/privateKey
 # (root login is often forbidden — name a dedicated monitor user per VM).
 # http also takes url:/token:/headers: — the Talos meminfo-service extension
-# answers on http://<host>:1027/meminfo.
+# answers on http://<host>[:port]/meminfo; without a port 1027 is assumed
+# (the extension's listen port became configurable in meminfo-service v0.1.5).
 # Talos guests with qemu-guest-agent are auto-discovered like any other VM:
 # os is detected from the agent and the endpoint URL is built from the
 # agent's IPv4. The endpoint is the ONLY Talos channel (no shell there):
@@ -83,6 +84,6 @@ http:
 #    port: 2022           # overrides ssh.port
 #    privateKey: /etc/pve-real-memory/keys/vm101  # overrides ssh.privateKey
 #  - vmid: 303
-#    method: http        # Talos node without QGA: endpoint explicitly
-#    host: 192.168.2.30
+#    os: talos           # meminfo endpoint; host: is required unless the
+#    host: 192.168.2.30  # agent reports the IPv4; add :port if not 1027
 `
