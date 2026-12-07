@@ -83,7 +83,7 @@ Check it:
 ```sh
 pve-real-memory doctor          # config/keys/hooks, read-only
 pve-real-memory once            # one fetch pass, per-VM report
-pve-real-memory status          # patch/service/overrides
+pve-real-memory status          # patch/service + per-source verdict table
 pve-real-memory repair          # re-verify/re-apply the patch by hand
 journalctl -u pve-real-memory -f
 ```

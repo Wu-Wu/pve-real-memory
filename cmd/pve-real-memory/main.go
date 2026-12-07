@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Wu-Wu/pve-real-memory/internal/agent"
 	"github.com/Wu-Wu/pve-real-memory/internal/config"
@@ -80,6 +81,11 @@ func main() {
 	case "status":
 		fmt.Printf("pve-real-memory %s\n", version)
 		fmt.Print(svc.StatusText(defaultOps()))
+		if cfg, err := config.Load(paths.ConfigFile); err != nil {
+			fmt.Printf("sources: config unreadable (%v)\n", err)
+		} else {
+			fmt.Print(svc.SourcesText(svc.CollectSources(cfg, paths.PVEQemuConfDir, time.Now())))
+		}
 
 	case "repair":
 		if err := svc.Repair(defaultOps(), hasFlag(rest, "--hook")); err != nil {
