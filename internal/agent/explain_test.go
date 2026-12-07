@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wu-Wu/pve-real-memory/internal/config"
 	"github.com/Wu-Wu/pve-real-memory/internal/httpc"
 )
 
@@ -162,8 +163,8 @@ func TestRedactCred(t *testing.T) {
 		"http://10.0.5.1:1027/meminfo":             "http://10.0.5.1:1027/meminfo",
 		"ssh root@10.0.5.1:22 — cat /proc/meminfo": "ssh root@10.0.5.1:22 — cat /proc/meminfo",
 	} {
-		if got := redactCred(in); got != want {
-			t.Errorf("redactCred(%q) = %q, want %q", in, got, want)
+		if got := config.RedactCred(in); got != want {
+			t.Errorf("RedactCred(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -4,24 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"time"
 
 	"github.com/Wu-Wu/pve-real-memory/internal/config"
 	"github.com/Wu-Wu/pve-real-memory/internal/paths"
 	"github.com/Wu-Wu/pve-real-memory/internal/svc"
 )
-
-// explainOutputRe matches userinfo inside a URL. explain is the one
-// command whose stdout gets pasted into bug reports and screenshots,
-// so a credential someone embedded as http://user:pass@host must not
-// travel through it. (Query strings cannot be scrubbed generically —
-// endpoints should carry tokens via token:/headers:, not the URL.)
-var explainOutputRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@`)
-
-func redactCred(s string) string {
-	return explainOutputRe.ReplaceAllString(s, "${1}***@")
-}
 
 // Explain prints, for one VMID, exactly how the used-memory figure is
 // produced: which source answers for it (explicit config vs
@@ -76,7 +64,7 @@ func (a *Agent) Explain(vmid int) error {
 	detail := ""
 	switch {
 	case src.URL != "":
-		detail = " url=" + redactCred(src.URL)
+		detail = " url=" + config.RedactCred(src.URL)
 	case src.Host != "":
 		detail = " host=" + src.Host
 	}
@@ -86,12 +74,12 @@ func (a *Agent) Explain(vmid int) error {
 	if err != nil {
 		// httpc wraps the URL into error text; scrub before printing
 		// and before the message reaches the CLI exit path.
-		msg := redactCred(err.Error())
+		msg := config.RedactCred(err.Error())
 		fmt.Printf("  fetch:    FAILED: %s\n", msg)
 		printOverride(a, vmid)
 		return fmt.Errorf("%s", msg)
 	}
-	fmt.Printf("  target:   %s\n", redactCred(tr.Target))
+	fmt.Printf("  target:   %s\n", config.RedactCred(tr.Target))
 	fmt.Printf("  raw:      %s\n", clipOneLine(tr.Raw, 720))
 	for i, c := range tr.Comps {
 		if i == 0 {
