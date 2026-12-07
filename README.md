@@ -263,6 +263,9 @@ Tested against the `vmstatus()` source of Proxmox qemu-server 9.2 and
 9.3 (fixtures in `internal/patch/testdata/`); the patcher refuses to
 touch a file it can't anchor with a clear error instead of guessing.
 
+The contribution flow — one branch per feature, the PR gates, the
+known traps — is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ### Versioning
 
 There is no version file to keep in sync: every build stamps
@@ -300,3 +303,6 @@ release with its binaries and changelog.
   Over HTTPS that removes corrupted/substituted release assets from the
   threat model; a compromised GitHub itself is out of reach of same-origin
   checksums — compare the hash out-of-band if you care about that.
+- Found a security issue? Report it privately through the form on the
+  Security tab, not as a public issue — scope and process in
+  [SECURITY.md](SECURITY.md).
