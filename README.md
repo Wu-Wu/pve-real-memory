@@ -85,6 +85,7 @@ Check it:
 pve-real-memory doctor          # config/keys/hooks, read-only
 pve-real-memory once            # one fetch pass, per-VM report
 pve-real-memory status          # patch/service + per-source verdict table
+pve-real-memory status --json   # the same for scripts (state enums, exit codes)
 pve-real-memory explain 101     # one VM: source, raw payload, math, override
 pve-real-memory repair          # re-verify/re-apply the patch by hand
 journalctl -u pve-real-memory -f
@@ -96,6 +97,13 @@ config or auto-discovery), the concrete target (endpoint URL or
 in-guest command), the raw payload, the arithmetic behind the number,
 and the override file with its verdict against the hook TTL. When the
 GUI shows a stale figure, this tells you which stage went wrong.
+
+`status --json` and `explain --json` emit the same information as
+JSON on stdout — machine-stable `state` enums (`fresh`,
+`stale-running`, `expired-stopped`, `disabled`, …) for alerting, and
+failures carried in the payload with a non-zero exit code, so a cron
+job can `jq` a verdict out of `ssh node pve-real-memory status --json`
+without parsing a table.
 
 Remove it:
 

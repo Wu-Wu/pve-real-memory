@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -11,14 +13,68 @@ import (
 	"github.com/Wu-Wu/pve-real-memory/internal/svc"
 )
 
-// Explain prints, for one VMID, exactly how the used-memory figure is
-// produced: which source answers for it (explicit config vs
-// auto-discovery), the concrete transport target, the raw payload, the
-// arithmetic trail behind the number, and the current override file
-// with its verdict against the hook TTL. It fetches once for real —
-// the same code path the collector runs — so what it prints is what
-// the next cycle will write.
+// ExplainReport is the full derivation of one VM's used-memory figure:
+// the source that answers for it, the concrete transport target, the
+// raw payload, the arithmetic trail and the override verdict. Text and
+// JSON renderings both come from it, so they cannot drift. Endpoints
+// are credential-redacted before they enter the report.
+type ExplainReport struct {
+	VMID         int           `json:"vmid"`
+	Name         string        `json:"name"`
+	Origin       string        `json:"origin,omitempty"` // explicit | auto
+	Method       string        `json:"method,omitempty"`
+	OS           string        `json:"os,omitempty"`
+	Endpoint     string        `json:"endpoint,omitempty"`
+	EndpointKind string        `json:"endpointKind,omitempty"` // url | host
+	Target       string        `json:"target,omitempty"`
+	Raw          string        `json:"raw,omitempty"`
+	Math         []string      `json:"math,omitempty"`
+	Value        int64         `json:"value"`
+	FetchError   string        `json:"fetchError,omitempty"`
+	Override     OverrideState `json:"override"`
+	Error        string        `json:"error,omitempty"` // the VM is not monitored at all
+}
+
+// OverrideState is the override file's fact sheet.
+type OverrideState struct {
+	Path       string  `json:"path"`
+	Present    bool    `json:"present"`
+	Value      int64   `json:"value"`
+	AgeSeconds float64 `json:"ageSeconds"`
+	Fresh      bool    `json:"fresh"`
+	TTL        int     `json:"ttl"`
+}
+
+// Explain prints the derivation for one VMID to stdout. It fetches
+// once for real through the same code path the collector runs, so
+// what it prints is what the next cycle will write.
 func (a *Agent) Explain(vmid int) error {
+	rep, err := a.buildExplain(vmid)
+	if err != nil && rep == nil {
+		return err
+	}
+	renderExplainText(os.Stdout, rep)
+	return err
+}
+
+// ExplainJSON writes the same derivation as JSON. The error return
+// drives the exit code; the failure mode is also inside the payload,
+// so scripts never need to parse stderr.
+func (a *Agent) ExplainJSON(w io.Writer, vmid int) error {
+	rep, err := a.buildExplain(vmid)
+	if rep == nil {
+		rep = &ExplainReport{VMID: vmid}
+		rep.Error = config.RedactCred(err.Error())
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if encErr := enc.Encode(rep); encErr != nil {
+		return encErr
+	}
+	return err
+}
+
+func (a *Agent) buildExplain(vmid int) (*ExplainReport, error) {
 	a.reloadIfChanged()
 	a.discover(time.Now())
 
@@ -29,92 +85,124 @@ func (a *Agent) Explain(vmid int) error {
 	for _, s := range a.cfg.Sources {
 		if int(s.VMID) == vmid {
 			if !s.EnabledOrTrue() {
-				return fmt.Errorf("vmid %d: a source exists but is disabled (enabled: false)", vmid)
+				return nil, fmt.Errorf("vmid %d: a source exists but is disabled (enabled: false)", vmid)
 			}
-			src, origin = s, "explicit config"
+			src, origin = s, "explicit"
 			break
 		}
 	}
 	if origin == "" {
 		for _, s := range a.Targets() {
 			if int(s.VMID) == vmid {
-				src, origin = s, "auto-discovery"
+				src, origin = s, "auto"
 				break
 			}
 		}
 	}
 	if origin == "" {
 		if excluded(a.cfg.Auto.Exclude, vmid) {
-			return fmt.Errorf("vmid %d: not monitored (listed in autoDiscovery.exclude)", vmid)
+			return nil, fmt.Errorf("vmid %d: not monitored (listed in autoDiscovery.exclude)", vmid)
 		}
-		if _, socket := os.Stat(filepath.Join(a.cfg.QGA.SocketDir, fmt.Sprintf("%d.qga", vmid))); socket != nil {
-			return fmt.Errorf("vmid %d: not monitored (no source in config, no qga socket %s, autoDiscovery %v)",
-				vmid, filepath.Join(a.cfg.QGA.SocketDir, fmt.Sprintf("%d.qga", vmid)), a.cfg.Auto.Enabled)
+		sock := filepath.Join(a.cfg.QGA.SocketDir, fmt.Sprintf("%d.qga", vmid))
+		if _, err := os.Stat(sock); err != nil {
+			return nil, fmt.Errorf("vmid %d: not monitored (no source in config, no qga socket %s, autoDiscovery %v)",
+				vmid, sock, a.cfg.Auto.Enabled)
 		}
-		return fmt.Errorf("vmid %d: not monitored (no source in config, no qga socket, autoDiscovery %v)",
+		return nil, fmt.Errorf("vmid %d: not monitored (no source in config, no qga socket, autoDiscovery %v)",
 			vmid, a.cfg.Auto.Enabled)
 	}
 
-	name := svc.GuestName(config.VMID(vmid), paths.PVEQemuConfDir)
-	if name != "" {
-		fmt.Printf("vmid %d (%s)\n", vmid, name)
-	} else {
-		fmt.Printf("vmid %d\n", vmid)
+	rep := &ExplainReport{
+		VMID:   vmid,
+		Name:   svc.GuestName(config.VMID(vmid), paths.PVEQemuConfDir),
+		Origin: origin,
+		Method: string(src.Method),
+		OS:     src.OS,
 	}
-	detail := ""
 	switch {
 	case src.URL != "":
-		detail = " url=" + config.RedactCred(src.URL)
+		rep.Endpoint, rep.EndpointKind = config.RedactCred(src.URL), "url"
 	case src.Host != "":
-		detail = " host=" + src.Host
+		rep.Endpoint, rep.EndpointKind = src.Host, "host"
 	}
-	fmt.Printf("  source:   %s (method=%s os=%s%s)\n", origin, src.Method, src.OS, detail)
 
 	v, tr, err := a.fetchDetail(src)
+	rep.Override = a.overrideState(vmid)
 	if err != nil {
-		// httpc wraps the URL into error text; scrub before printing
-		// and before the message reaches the CLI exit path.
-		msg := config.RedactCred(err.Error())
-		fmt.Printf("  fetch:    FAILED: %s\n", msg)
-		printOverride(a, vmid)
-		return fmt.Errorf("%s", msg)
+		// httpc wraps the URL into error text; the report carries the
+		// scrubbed version, so stdout and the CLI exit path are safe.
+		rep.FetchError = config.RedactCred(err.Error())
+		return rep, fmt.Errorf("%s", rep.FetchError)
 	}
-	fmt.Printf("  target:   %s\n", config.RedactCred(tr.Target))
-	fmt.Printf("  raw:      %s\n", clipOneLine(tr.Raw, 720))
-	for i, c := range tr.Comps {
-		if i == 0 {
-			fmt.Printf("  math:     %s\n", c)
-		} else {
-			fmt.Printf("            %s\n", c)
-		}
-	}
-	fmt.Printf("  value:    %d bytes (%.1f MiB)\n", v, float64(v)/1048576)
-	printOverride(a, vmid)
-	return nil
+	rep.Target = config.RedactCred(tr.Target)
+	rep.Raw = tr.Raw
+	rep.Math = tr.Comps
+	rep.Value = v
+	return rep, nil
 }
 
-// printOverride reports the on-disk override and whether the hook
-// currently honors it.
-func printOverride(a *Agent, vmid int) {
-	path := a.store.Path(vmid)
+func (a *Agent) overrideState(vmid int) OverrideState {
+	st := OverrideState{Path: a.store.Path(vmid), TTL: config.PatchTTLSeconds}
 	v, err := a.store.Read(vmid)
 	if err != nil {
-		fmt.Printf("  override: none at %s — PVE shows its own value\n", path)
+		return st
+	}
+	st.Present, st.Value = true, v
+	if fi, serr := os.Stat(st.Path); serr == nil {
+		st.AgeSeconds = time.Since(fi.ModTime()).Round(time.Second).Seconds()
+		st.Fresh = time.Duration(st.AgeSeconds*float64(time.Second)) <= time.Duration(st.TTL)*time.Second
+	}
+	return st
+}
+
+func renderExplainText(w io.Writer, rep *ExplainReport) {
+	if rep.Name != "" {
+		fmt.Fprintf(w, "vmid %d (%s)\n", rep.VMID, rep.Name)
+	} else {
+		fmt.Fprintf(w, "vmid %d\n", rep.VMID)
+	}
+	origin := rep.Origin + " config"
+	if rep.Origin == "auto" {
+		origin = "auto-discovery"
+	}
+	detail := ""
+	if rep.Endpoint != "" {
+		if rep.EndpointKind == "url" {
+			detail = " url=" + rep.Endpoint
+		} else {
+			detail = " host=" + rep.Endpoint
+		}
+	}
+	fmt.Fprintf(w, "  source:   %s (method=%s os=%s%s)\n", origin, rep.Method, rep.OS, detail)
+	if rep.FetchError != "" {
+		fmt.Fprintf(w, "  fetch:    FAILED: %s\n", rep.FetchError)
+		writeOverrideLine(w, rep.Override)
 		return
 	}
-	st, serr := os.Stat(path)
-	age := "unknown age"
-	fresh := false
-	if serr == nil {
-		d := time.Since(st.ModTime())
-		age = fmtAge(d)
-		fresh = d <= config.PatchTTLSeconds*time.Second
+	fmt.Fprintf(w, "  target:   %s\n", rep.Target)
+	fmt.Fprintf(w, "  raw:      %s\n", clipOneLine(rep.Raw, 720))
+	for i, c := range rep.Math {
+		if i == 0 {
+			fmt.Fprintf(w, "  math:     %s\n", c)
+		} else {
+			fmt.Fprintf(w, "            %s\n", c)
+		}
 	}
-	verdict := fmt.Sprintf("older than %ds TTL — hook ignores it, PVE value shown", config.PatchTTLSeconds)
-	if fresh {
-		verdict = fmt.Sprintf("fresh (TTL %ds) — hook overrides mem", config.PatchTTLSeconds)
+	fmt.Fprintf(w, "  value:    %d bytes (%.1f MiB)\n", rep.Value, float64(rep.Value)/1048576)
+	writeOverrideLine(w, rep.Override)
+}
+
+func writeOverrideLine(w io.Writer, o OverrideState) {
+	if !o.Present {
+		fmt.Fprintf(w, "  override: none at %s — PVE shows its own value\n", o.Path)
+		return
 	}
-	fmt.Printf("  override: %s = %d, written %s ago — %s\n", path, v, age, verdict)
+	verdict := fmt.Sprintf("older than %ds TTL — hook ignores it, PVE value shown", o.TTL)
+	if o.Fresh {
+		verdict = fmt.Sprintf("fresh (TTL %ds) — hook overrides mem", o.TTL)
+	}
+	fmt.Fprintf(w, "  override: %s = %d, written %s ago — %s\n",
+		o.Path, o.Value, fmtAge(time.Duration(o.AgeSeconds*float64(time.Second))), verdict)
 }
 
 func fmtAge(d time.Duration) string {

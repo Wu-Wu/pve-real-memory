@@ -364,32 +364,7 @@ func Repair(o *Ops, hook bool) error {
 
 // StatusText renders `status` output.
 func StatusText(o *Ops) string {
-	st := o.engine().Status()
-	var b strings.Builder
-	fmt.Fprintf(&b, "vmstatus patch: %s\n", st)
-	if _, err := os.Stat(o.Layout.UnitFile); err == nil {
-		unit := "disabled"
-		if out, err := exec.Command("systemctl", "is-active", paths.ServiceName).Output(); err == nil {
-			unit = strings.TrimSpace(string(out))
-		}
-		fmt.Fprintf(&b, "service: unit installed, %s\n", unit)
-	} else {
-		fmt.Fprintf(&b, "service: not installed\n")
-	}
-	ents, _ := os.ReadDir(o.Layout.OverrideDir)
-	entries := 0
-	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".mem") {
-			entries++
-		}
-	}
-	fmt.Fprintf(&b, "overrides: %d in %s\n", entries, o.Layout.OverrideDir)
-	if _, err := os.Stat(o.Layout.AptHookFile); err == nil {
-		fmt.Fprintf(&b, "apt hook: installed\n")
-	} else {
-		fmt.Fprintf(&b, "apt hook: not installed\n")
-	}
-	return b.String()
+	return statusTextFrom(BuildStatusReport(o, ""))
 }
 
 // EnsureKey generates an ed25519 monitoring key pair when missing.
