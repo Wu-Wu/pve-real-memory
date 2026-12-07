@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -357,6 +358,19 @@ func TalosHostPort(host string) (string, error) {
 	}
 	return net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(DefaultTalosPort)), nil
 }
+
+// RedactCred replaces userinfo inside any URL found in s with
+// ***@. 'explain' and the 'status' table echo configured endpoints,
+// and their output gets pasted into bug reports and chat screenshots
+// — an embedded http://user:pass@host must not travel through them.
+// Query strings stay as configured (a generic scrub cannot tell a
+// working parameter from a secret): tokens belong in token:/headers:,
+// not the URL.
+func RedactCred(s string) string {
+	return credURLRe.ReplaceAllString(s, "${1}***@")
+}
+
+var credURLRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@`)
 
 // SourceURL resolves the HTTP endpoint for a source: explicit url wins,
 // otherwise host (+ optional ":port") builds a meminfo-service URL.

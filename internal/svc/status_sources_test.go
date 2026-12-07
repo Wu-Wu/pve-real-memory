@@ -59,6 +59,9 @@ sources:
     os: linux
     host: 10.0.0.9
     enabled: false
+  - vmid: 305
+    method: http
+    url: http://collector:hunter2@10.9.9.9:8080/meminfo
 `))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -84,11 +87,15 @@ sources:
 		{"202", "disabled by config"},
 		{"(auto)", "ubuntu"},
 		{"(auto)", "STALE: hook ignores it"}, // 203: socket present, no data
+		{"305", "http://***@10.9.9.9:8080/meminfo"},
 	}
 	for _, c := range checks {
 		if !strings.Contains(lines[c.key], c.want) {
 			t.Errorf("row %q missing %q; rows:\n%s", c.key, c.want, out)
 		}
+	}
+	if strings.Contains(out, "hunter2") || strings.Contains(out, "collector:") {
+		t.Errorf("embedded credential leaked into the table:\n%s", out)
 	}
 	if _, ok := lines["204"]; ok {
 		t.Errorf("excluded vmid appeared:\n%s", out)

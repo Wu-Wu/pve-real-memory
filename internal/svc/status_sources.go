@@ -91,7 +91,7 @@ func sourceTarget(s *config.Source) string {
 	switch s.Method {
 	case config.MethodHTTP:
 		if u := config.SourceURL(s); u != "" {
-			return u
+			return config.RedactCred(u)
 		}
 		return "http (no endpoint)"
 	case config.MethodSSH:
@@ -103,7 +103,7 @@ func sourceTarget(s *config.Source) string {
 	default: // qga; for talos the endpoint is what actually answers
 		if s.OS == config.OSTalos {
 			if s.Host != "" || s.URL != "" {
-				return config.SourceURL(s)
+				return config.RedactCred(config.SourceURL(s))
 			}
 			return "talos endpoint (address from agent)"
 		}
