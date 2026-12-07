@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Wu-Wu/pve-real-memory/internal/config"
-	"github.com/Wu-Wu/pve-real-memory/internal/paths"
 )
 
 // SourceRow is the per-source freshness picture assembled from
@@ -165,7 +164,6 @@ func SourcesText(rows []SourceRow) string {
 		b.WriteString("  (none: no explicit sources, auto-discovery off)\n")
 		return b.String()
 	}
-	const ttl = config.PatchTTLSeconds
 	cells := make([][4]string, 0, len(rows))
 	states := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -178,22 +176,7 @@ func SourcesText(rows []SourceRow) string {
 			age = r.Age.Round(time.Second).String()
 		}
 		state := ""
-		switch {
-		case !r.Enabled:
-			state = "disabled by config"
-		case r.HasFile && r.Age <= time.Duration(ttl)*time.Second:
-			state = "fresh — hook overrides mem"
-		case r.Running:
-			state = fmt.Sprintf(
-				"STALE: hook ignores it, PVE value shown. VM is running — fetch is failing; see: journalctl -u %s | grep vmid=%d",
-				paths.ServiceName, r.VMID)
-		default:
-			if r.HasFile {
-				state = "expired — VM stopped: PVE value (0) shown, normal"
-			} else {
-				state = "no override — VM stopped: normal"
-			}
-		}
+		_, state = classify(r)
 		vmid := fmt.Sprintf("%d", r.VMID)
 		if r.Auto {
 			vmid = "(auto)"

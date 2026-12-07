@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -67,9 +68,10 @@ func main() {
 	case "explain":
 		fs := flag.NewFlagSet("explain", flag.ExitOnError)
 		cfgPath := fs.String("config", paths.ConfigFile, "config file")
+		jsonOut := fs.Bool("json", false, "machine-readable JSON on stdout")
 		_ = fs.Parse(rest)
 		if fs.NArg() != 1 {
-			fatal("explain", fmt.Errorf("usage: pve-real-memory explain [--config f] <vmid>"))
+			fatal("explain", fmt.Errorf("usage: pve-real-memory explain [--config f] [--json] <vmid>"))
 		}
 		vmid, err := strconv.Atoi(fs.Arg(0))
 		if err != nil || vmid <= 0 {
@@ -80,6 +82,14 @@ func main() {
 			fatal("config", err)
 		}
 		a.Version = version
+		if *jsonOut {
+			// the failure mode is inside the JSON payload; the exit
+			// code carries it without polluting stdout
+			if err := a.ExplainJSON(os.Stdout, vmid); err != nil {
+				os.Exit(1)
+			}
+			return
+		}
 		if err := a.Explain(vmid); err != nil {
 			fatal("explain", err)
 		}
@@ -100,6 +110,22 @@ func main() {
 		}
 
 	case "status":
+		fs := flag.NewFlagSet("status", flag.ExitOnError)
+		jsonOut := fs.Bool("json", false, "machine-readable JSON on stdout")
+		_ = fs.Parse(rest)
+		if *jsonOut {
+			rep := svc.BuildStatusReport(defaultOps(), version)
+			if cfg, err := config.Load(paths.ConfigFile); err != nil {
+				rep.SourcesError = err.Error()
+			} else {
+				rep.Sources = svc.SourcesJSON(svc.CollectSources(cfg, paths.PVEQemuConfDir, time.Now()))
+			}
+			enc := json.NewEncoder(os.Stdout)
+			if err := enc.Encode(rep); err != nil {
+				fatal("status", err)
+			}
+			return
+		}
 		fmt.Printf("pve-real-memory %s\n", version)
 		fmt.Print(svc.StatusText(defaultOps()))
 		if cfg, err := config.Load(paths.ConfigFile); err != nil {
@@ -278,8 +304,9 @@ usage:
   pve-real-memory --uninstall [--purge]      reverse the install
   pve-real-memory run [--config f]           run the monitoring daemon
   pve-real-memory once [--config f]          one fetch pass, print results
-  pve-real-memory explain [--config f] <vmid> one VM: source, fetch, math, override
-  pve-real-memory status                     patch/service/override status
+  pve-real-memory explain [--config f] [--json] <vmid>
+                                             one VM: source, fetch, math, override
+  pve-real-memory status [--json]            patch/service + per-source verdict table
   pve-real-memory doctor [--config f]        validate config, keys, hooks
   pve-real-memory repair [--hook]            re-apply vmstatus patch
   pve-real-memory trust-host [--user u] <h>  pin a guest SSH host key
