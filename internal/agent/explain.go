@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -74,6 +75,13 @@ func (a *Agent) ExplainJSON(w io.Writer, vmid int) error {
 }
 
 func (a *Agent) buildExplain(vmid int) (*ExplainReport, error) {
+	// explain's own report IS the output — resolve the daemon chatter
+	// (per-VM discovery lines etc.) to Error so stdout stays pure JSON
+	// and stderr stays a single readable dump. (lv is nil for manually
+	// assembled test agents.)
+	if a.lv != nil {
+		a.lv.Set(slog.LevelError)
+	}
 	a.reloadIfChanged()
 	a.discover(time.Now())
 
