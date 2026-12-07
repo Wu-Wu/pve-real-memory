@@ -98,6 +98,65 @@ sources:
 	}
 }
 
+// Columns must widen to the data: a 11-char guest name and a
+// 3-digit-octet endpoint used to overrun the fixed widths and skew
+// every STATE column after them.
+func TestSourcesTableColumnWidening(t *testing.T) {
+	now := time.Now()
+	sockets := t.TempDir()
+	confDir := t.TempDir()
+	ovr := t.TempDir()
+	os.WriteFile(filepath.Join(sockets, "301.qga"), nil, 0o600)
+	os.WriteFile(filepath.Join(confDir, "301.conf"), []byte("name: ups-monitor\n"), 0o644)
+	writeMem(t, ovr, 301, now)
+	os.WriteFile(filepath.Join(confDir, "783.conf"), []byte("name: r1-cluster-node-long\n"), 0o644)
+	writeMem(t, ovr, 783, now)
+
+	cfg, err := config.Parse([]byte(`
+overrideDir: "` + ovr + `"
+autoDiscovery:
+  enabled: false
+qga:
+  socketDir: "` + sockets + `"
+sources:
+  - vmid: 301
+    method: qga
+    os: linux
+  - vmid: 783
+    os: talos
+    host: 192.168.112.244:1127
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	out := SourcesText(CollectSources(cfg, confDir, now))
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	headIdx := strings.Index(lines[1], "STATE")
+	if headIdx < 0 {
+		t.Fatalf("no header:\n%s", out)
+	}
+	for _, line := range lines[2:] {
+		if len(line) < headIdx {
+			t.Errorf("row shorter than header offset:\n%s", line)
+			continue
+		}
+		ok := false
+		for _, w := range []string{"fresh", "STALE", "expired", "no override", "disabled"} {
+			if strings.HasPrefix(line[headIdx:], w) {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Errorf("no STATE word starts at column %d:\n%s", headIdx, line)
+		}
+	}
+	for _, want := range []string{"ups-monitor", "r1-cluster-node-long", "http://192.168.112.244:1127/meminfo"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func writeMem(t *testing.T, dir string, vmid int, mtime time.Time) {
 	t.Helper()
 	p := filepath.Join(dir, strconv.Itoa(vmid)+".mem")

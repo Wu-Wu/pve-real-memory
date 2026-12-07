@@ -155,7 +155,9 @@ func GuestName(v config.VMID, confDir string) string {
 // SourcesText renders the verdict table. A source is red only when the
 // config expects live data and the hook would ignore the override:
 // stale/missing override while the VM is running. Expired with the VM
-// stopped is the designed end state, not an incident.
+// stopped is the designed end state, not an incident. Columns pad to
+// the widest real value (guest names and IP:port endpoints routinely
+// beat any constant width); STATE is last and never wraps.
 func SourcesText(rows []SourceRow) string {
 	var b strings.Builder
 	b.WriteString("sources:\n")
@@ -164,7 +166,8 @@ func SourcesText(rows []SourceRow) string {
 		return b.String()
 	}
 	const ttl = config.PatchTTLSeconds
-	b.WriteString(fmt.Sprintf("  %-5s %-10s %-32s %-10s %s\n", "VMID", "NAME", "SOURCE", "OVERRIDE", "STATE"))
+	cells := make([][4]string, 0, len(rows))
+	states := make([]string, 0, len(rows))
 	for _, r := range rows {
 		name := r.Name
 		if name == "" {
@@ -195,7 +198,30 @@ func SourcesText(rows []SourceRow) string {
 		if r.Auto {
 			vmid = "(auto)"
 		}
-		b.WriteString(fmt.Sprintf("  %-5s %-10s %-32s %-10s %s\n", vmid, name, r.Target, age, state))
+		cells = append(cells, [4]string{vmid, name, r.Target, age})
+		states = append(states, state)
+	}
+	head := [4]string{"VMID", "NAME", "SOURCE", "OVERRIDE"}
+	w := [4]int{}
+	for c := 0; c < 4; c++ {
+		w[c] = len(head[c])
+		for _, cell := range cells {
+			if len(cell[c]) > w[c] {
+				w[c] = len(cell[c])
+			}
+		}
+	}
+	line := func(col [4]string, state string) {
+		b.WriteString("  ")
+		for c := 0; c < 4; c++ {
+			b.WriteString(col[c])
+			b.WriteString(strings.Repeat(" ", w[c]-len(col[c])+2))
+		}
+		b.WriteString(state + "\n")
+	}
+	line(head, "STATE")
+	for i := range cells {
+		line(cells[i], states[i])
 	}
 	return b.String()
 }
