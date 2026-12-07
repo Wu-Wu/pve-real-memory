@@ -104,7 +104,7 @@ jobs:
           name: binaries-arm64
           path: dist
 
-      - name: Publish GitHub release with the four binaries
+      - name: Publish GitHub release with the binaries and SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -149,6 +149,6 @@ jobs:
               --title "$tag" --notes-file notes.md
           fi
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" \
-            dist/pve-real-memory-linux-* dist/proxmox-rmem-helper-linux-* --clobber
+            dist/pve-real-memory-linux-* dist/proxmox-rmem-helper-linux-* dist/SHA256SUMS --clobber
           gh release view "$tag" -R "$GITHUB_REPOSITORY"
         shell: bash
