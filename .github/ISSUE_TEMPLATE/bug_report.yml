@@ -1,0 +1,77 @@
+name: Bug report
+description: A number, an install or a patch misbehaves
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Before filing: `pve-real-memory status` and
+        `pve-real-memory explain --json <vmid>` are built to answer
+        "which stage went wrong" on the spot. Paste what they print
+        (redact credentials and hostnames you care about) — the issue
+        gets diagnosed much faster with that in it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Expected vs actual. One VM or all, since when.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - installer / install.sh
+        - collector (fetching memory: qga / ssh / http / talos)
+        - vmstatus patch / status hook
+        - CLI (status / explain / doctor / repair)
+        - release assets / checksums
+        - other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: first line of `pve-real-memory status` (e.g. `pve-real-memory v0.2.5`)
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Node architecture
+      options:
+        - amd64
+        - arm64
+        - other
+    validations:
+      required: true
+  - type: input
+    id: pve
+    attributes:
+      label: Proxmox VE version
+      placeholder: "9.2"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Output of `pve-real-memory status --json` and, for a wrong
+        number, `pve-real-memory explain --json <vmid>`. Redact
+        credentials and private hostnames first.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Service logs
+      description: >-
+        `journalctl -u pve-real-memory` around the failure (a few
+        dozen lines, redacted).
+      render: log
+    validations:
+      required: false
