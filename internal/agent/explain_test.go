@@ -153,3 +153,44 @@ sources:
 		t.Fatalf("expected 'disabled', got %v", err)
 	}
 }
+
+func TestRedactCred(t *testing.T) {
+	for in, want := range map[string]string{
+		"GET http://user:pass@10.0.5.1:1027/meminfo":    "GET http://***@10.0.5.1:1027/meminfo",
+		"http fetch http://u:p@h/x: connection refused": "http fetch http://***@h/x: connection refused",
+		// host:port without userinfo and ssh user@host (no scheme) must survive
+		"http://10.0.5.1:1027/meminfo":             "http://10.0.5.1:1027/meminfo",
+		"ssh root@10.0.5.1:22 — cat /proc/meminfo": "ssh root@10.0.5.1:22 — cat /proc/meminfo",
+	} {
+		if got := redactCred(in); got != want {
+			t.Errorf("redactCred(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestExplainRedactsCredentialURL(t *testing.T) {
+	a, _ := testAgent(t, `
+overrideDir: "@OVR@"
+sources:
+  - vmid: 9
+    method: http
+    url: http://collector:Sup3rS3cret@127.0.0.1:9/meminfo
+`)
+	a.HTTPFetch = func(httpc.Options) (string, error) {
+		return "", os.ErrDeadlineExceeded
+	}
+	var gotErr error
+	out := captureStdout(t, func() { gotErr = a.Explain(9) })
+	if gotErr == nil {
+		t.Fatal("expected fetch error")
+	}
+	joined := out + gotErr.Error()
+	for _, leak := range []string{"Sup3rS3cret", "collector:"} {
+		if strings.Contains(joined, leak) {
+			t.Errorf("credential %q leaked into explain output:\n%s", leak, joined)
+		}
+	}
+	if !strings.Contains(out, "http://***@127.0.0.1:9/meminfo") {
+		t.Errorf("redacted url missing:\n%s", out)
+	}
+}
