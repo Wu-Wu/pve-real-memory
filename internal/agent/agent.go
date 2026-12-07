@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -250,8 +251,23 @@ func (a *Agent) discover(now time.Time) {
 	}
 }
 
+// fetchTrace records how one reading was obtained: the concrete target
+// (endpoint URL or in-guest command), the raw payload and the
+// arithmetic trail. 'explain' renders it; the collector ignores it.
+type fetchTrace struct {
+	Target string
+	Raw    string
+	Comps  []string
+}
+
 // fetch resolves one source through its transport.
 func (a *Agent) fetch(s config.Source) (int64, error) {
+	v, _, err := a.fetchDetail(s)
+	return v, err
+}
+
+// fetchDetail is fetch with the derivation trace attached.
+func (a *Agent) fetchDetail(s config.Source) (int64, *fetchTrace, error) {
 	switch s.Method {
 	case config.MethodQGA:
 		osType := s.OS
@@ -260,11 +276,11 @@ func (a *Agent) fetch(s config.Source) (int64, error) {
 			if !cached {
 				info, err := a.QGAOSInfo(int(s.VMID))
 				if err != nil {
-					return 0, fmt.Errorf("qga os detection: %w", err)
+					return 0, nil, fmt.Errorf("qga os detection: %w", err)
 				}
 				osType = info.Detect()
 				if osType == "" {
-					return 0, errors.New("qga agent does not report an OS identity; set os explicitly")
+					return 0, nil, errors.New("qga agent does not report an OS identity; set os explicitly")
 				}
 				a.disc[int(s.VMID)] = discEntry{os: osType, added: time.Now()}
 			} else {
@@ -273,32 +289,35 @@ func (a *Agent) fetch(s config.Source) (int64, error) {
 		}
 		switch osType {
 		case "talos":
-			return a.fetchTalos(s, int(s.VMID))
+			return a.fetchTalosDetail(s, int(s.VMID))
 		case "linux":
 			out, err := a.QGAExec(int(s.VMID), memsrc.LinuxCommand.Path, memsrc.LinuxCommand.Args)
 			if err != nil {
-				return 0, err
+				return 0, nil, err
 			}
-			return memsrc.ParseLinuxMeminfo(out)
+			v, comps, err := memsrc.ParseLinuxMeminfoDetail(out)
+			return v, a.qgaTrace(int(s.VMID), memsrc.LinuxCommand.Path, memsrc.LinuxCommand.Args, out, comps), err
 		case "freebsd":
 			out, err := a.QGAExec(int(s.VMID), memsrc.FreeBSDCommand.Path, memsrc.FreeBSDCommand.Args)
 			if err != nil {
-				return 0, err
+				return 0, nil, err
 			}
-			return memsrc.ParseFreeBSDSysctl(out)
+			v, comps, err := memsrc.ParseFreeBSDSysctlDetail(out)
+			return v, a.qgaTrace(int(s.VMID), memsrc.FreeBSDCommand.Path, memsrc.FreeBSDCommand.Args, out, comps), err
 		case "windows":
 			out, err := a.QGAExec(int(s.VMID), memsrc.WindowsCommand.Path, memsrc.WindowsCommand.Args)
 			if err != nil {
-				return 0, err
+				return 0, nil, err
 			}
-			return memsrc.ParseWindowsCIM(out)
+			v, comps, err := memsrc.ParseWindowsCIMDetail(out)
+			return v, a.qgaTrace(int(s.VMID), memsrc.WindowsCommand.Path, memsrc.WindowsCommand.Args, out, comps), err
 		}
-		return 0, fmt.Errorf("qga: unknown os %q", osType)
+		return 0, nil, fmt.Errorf("qga: unknown os %q", osType)
 
 	case config.MethodSSH:
 		cmd, err := memsrc.SSHCommand(s.OS)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		out, err := a.SSHRun(sshc.Options{
 			User: s.User, Port: s.Port, PrivateKey: s.PrivateKey,
@@ -306,21 +325,34 @@ func (a *Agent) fetch(s config.Source) (int64, error) {
 			KnownHosts: a.cfg.SSH.KnownHosts, Timeout: a.cfg.SSH.Timeout.Duration(),
 		}, cmd)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		return memsrc.ParseForOS(s.OS, out)
+		v, comps, err := memsrc.ParseForOSDetail(s.OS, out)
+		return v, &fetchTrace{
+			Target: fmt.Sprintf("ssh %s@%s:%d — %s", s.User, s.Host, s.Port, cmd),
+			Raw:    out, Comps: comps,
+		}, err
 
 	case config.MethodHTTP:
+		url := config.SourceURL(&s)
 		out, err := a.HTTPFetch(httpc.Options{
-			URL: config.SourceURL(&s), Token: s.Token, Headers: s.Headers,
+			URL: url, Token: s.Token, Headers: s.Headers,
 			Insecure: s.Insecure != nil && *s.Insecure, Timeout: a.cfg.HTTP.Timeout.Duration(),
 		})
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		return memsrc.ParseMeminfoJSON(out)
+		v, comps, err := memsrc.ParseMeminfoJSONDetail(out)
+		return v, &fetchTrace{Target: "GET " + url, Raw: out, Comps: comps}, err
 	}
-	return 0, fmt.Errorf("unknown method %q", s.Method)
+	return 0, nil, fmt.Errorf("unknown method %q", s.Method)
+}
+
+func (a *Agent) qgaTrace(vmid int, path string, args []string, raw string, comps []string) *fetchTrace {
+	return &fetchTrace{
+		Target: fmt.Sprintf("qga guest-exec %s %s (socket %s/%d.qga)", path, strings.Join(args, " "), a.cfg.QGA.SocketDir, vmid),
+		Raw:    raw, Comps: comps,
+	}
 }
 
 // fetchTalos collects from a Talos guest through the meminfo-service
@@ -332,7 +364,7 @@ func (a *Agent) fetch(s config.Source) (int64, error) {
 // some deployments block that RPC too), cached with the discovery
 // entry. Any failure is returned as-is: no override is written, the
 // hook's TTL keeps the host view visible, and the error is logged.
-func (a *Agent) fetchTalos(s config.Source, vmid int) (int64, error) {
+func (a *Agent) fetchTalosDetail(s config.Source, vmid int) (int64, *fetchTrace, error) {
 	url := s.URL
 	if url == "" {
 		host := s.Host
@@ -342,7 +374,7 @@ func (a *Agent) fetchTalos(s config.Source, vmid int) (int64, error) {
 			if host == "" {
 				ip, err := a.QGAIPv4(vmid)
 				if err != nil {
-					return 0, fmt.Errorf("talos vmid %d: meminfo endpoint address unknown — the agent reports no IPv4 (%w); run the meminfo-service extension with working guest-get-network-interfaces, or set host: (IP or IP:port) on the source", vmid, err)
+					return 0, nil, fmt.Errorf("talos vmid %d: meminfo endpoint address unknown — the agent reports no IPv4 (%w); run the meminfo-service extension with working guest-get-network-interfaces, or set host: (IP or IP:port) on the source", vmid, err)
 				}
 				host = ip
 				e.host = ip
@@ -353,7 +385,7 @@ func (a *Agent) fetchTalos(s config.Source, vmid int) (int64, error) {
 		}
 		hp, err := config.TalosHostPort(host)
 		if err != nil {
-			return 0, fmt.Errorf("talos vmid %d: %w", vmid, err)
+			return 0, nil, fmt.Errorf("talos vmid %d: %w", vmid, err)
 		}
 		url = "http://" + hp + config.DefaultTalosPath
 	}
@@ -363,13 +395,13 @@ func (a *Agent) fetchTalos(s config.Source, vmid int) (int64, error) {
 		Insecure: s.Insecure != nil && *s.Insecure, Timeout: a.cfg.HTTP.Timeout.Duration(),
 	})
 	if err != nil {
-		return 0, fmt.Errorf("talos meminfo endpoint %s: %w", url, err)
+		return 0, nil, fmt.Errorf("talos meminfo endpoint %s: %w", url, err)
 	}
-	v, err := memsrc.ParseMeminfoJSON(out)
+	v, comps, err := memsrc.ParseMeminfoJSONDetail(out)
 	if err != nil {
-		return 0, fmt.Errorf("talos meminfo endpoint %s: %w", url, err)
+		return 0, nil, fmt.Errorf("talos meminfo endpoint %s: %w", url, err)
 	}
-	return v, nil
+	return v, &fetchTrace{Target: "GET " + url, Raw: out, Comps: comps}, err
 }
 
 // cycle runs one full pass.

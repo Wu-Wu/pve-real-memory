@@ -85,9 +85,17 @@ Check it:
 pve-real-memory doctor          # config/keys/hooks, read-only
 pve-real-memory once            # one fetch pass, per-VM report
 pve-real-memory status          # patch/service + per-source verdict table
+pve-real-memory explain 101     # one VM: source, raw payload, math, override
 pve-real-memory repair          # re-verify/re-apply the patch by hand
 journalctl -u pve-real-memory -f
 ```
+
+`explain` fetches that one VM for real through the exact collector code
+path and prints the derivation: which source answers for it (explicit
+config or auto-discovery), the concrete target (endpoint URL or
+in-guest command), the raw payload, the arithmetic behind the number,
+and the override file with its verdict against the hook TTL. When the
+GUI shows a stale figure, this tells you which stage went wrong.
 
 Remove it:
 

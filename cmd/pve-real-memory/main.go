@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -61,6 +62,26 @@ func main() {
 		defer stop()
 		if err := a.Run(ctx); err != nil {
 			fatal("run", err)
+		}
+
+	case "explain":
+		fs := flag.NewFlagSet("explain", flag.ExitOnError)
+		cfgPath := fs.String("config", paths.ConfigFile, "config file")
+		_ = fs.Parse(rest)
+		if fs.NArg() != 1 {
+			fatal("explain", fmt.Errorf("usage: pve-real-memory explain [--config f] <vmid>"))
+		}
+		vmid, err := strconv.Atoi(fs.Arg(0))
+		if err != nil || vmid <= 0 {
+			fatal("explain", fmt.Errorf("vmid must be a positive integer, got %q", fs.Arg(0)))
+		}
+		a, err := agent.New(*cfgPath)
+		if err != nil {
+			fatal("config", err)
+		}
+		a.Version = version
+		if err := a.Explain(vmid); err != nil {
+			fatal("explain", err)
 		}
 
 	case "once":
@@ -257,6 +278,7 @@ usage:
   pve-real-memory --uninstall [--purge]      reverse the install
   pve-real-memory run [--config f]           run the monitoring daemon
   pve-real-memory once [--config f]          one fetch pass, print results
+  pve-real-memory explain [--config f] <vmid> one VM: source, fetch, math, override
   pve-real-memory status                     patch/service/override status
   pve-real-memory doctor [--config f]        validate config, keys, hooks
   pve-real-memory repair [--hook]            re-apply vmstatus patch
