@@ -110,6 +110,8 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist
+          (cd dist && sha256sum pve-real-memory-linux-* proxmox-rmem-helper-linux-* > SHA256SUMS)
+          cat dist/SHA256SUMS
           tag="$GITHUB_REF_NAME"
           commit=$(git rev-list -n1 "$tag")
           # previous tag, empty for the initial release
@@ -124,7 +126,8 @@ jobs:
             printf 'Please try out the release binaries and report any issues at\nhttps://github.com/Wu-Wu/pve-real-memory/issues.\n\n'
             printf '### Binaries\n\nstatic, no dependencies\n\n'
             printf -- '- `pve-real-memory-linux-amd64` / `pve-real-memory-linux-arm64`\n'
-            printf -- '- `proxmox-rmem-helper-linux-amd64` / `proxmox-rmem-helper-linux-arm64`\n\n'
+            printf -- '- `proxmox-rmem-helper-linux-amd64` / `proxmox-rmem-helper-linux-arm64`\n'
+            printf -- '- `SHA256SUMS` — verified by install.sh before anything is written\n\n'
             printf '### Deploy\n\n```\n'
             printf 'bash -c "$(curl -fsSL https://raw.githubusercontent.com/Wu-Wu/pve-real-memory/main/install.sh)"\n'
             printf '```\n\n'
