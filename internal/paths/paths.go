@@ -53,6 +53,10 @@ const (
 	// QGAServiceDir holds qemu-ga unix sockets (<vmid>.qga).
 	QGAServiceDir = "/run/qemu-server"
 
+	// PVEQemuConfDir holds per-VM guest configs (<vmid>.conf) and the
+	// PVE-managed power-state files (<vmid>.status, running=1).
+	PVEQemuConfDir = "/etc/pve/qemu-server"
+
 	// ---- legacy proxmox-rmem locations, removed by the migration ----
 
 	LegacyUnitFile     = "/etc/systemd/system/proxmox-rmem.service"
