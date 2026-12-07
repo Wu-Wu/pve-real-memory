@@ -53,9 +53,10 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/Wu-Wu/pve-real-memory/ma
 ```
 
 It detects the architecture, installs the latest release binary and
-runs `--install`. The manual equivalent — Proxmox 9.2+ supports both
-amd64 and arm64, pick by `uname -m` (`x86_64` → amd64, `aarch64` →
-arm64):
+runs `--install`. The binary's checksum is verified against the
+release's `SHA256SUMS` asset before anything is written (no sums → no
+install). The manual equivalent — Proxmox 9.2+ supports both amd64 and
+arm64, pick by `uname -m` (`x86_64` → amd64, `aarch64` → arm64):
 
 ```sh
 uname -m                                  # x86_64 or aarch64
@@ -277,3 +278,8 @@ release with its binaries and changelog.
   malformed/negative/float payloads rejected, never written as overrides.
 - The binary itself only needs root for lifecycle verbs; the patch is
   explicit, marker-bounded and reversible to the byte.
+- install.sh fails closed on checksums: the binary must match the
+  release's `SHA256SUMS` (missing sums or a mismatch stop the install).
+  Over HTTPS that removes corrupted/substituted release assets from the
+  threat model; a compromised GitHub itself is out of reach of same-origin
+  checksums — compare the hash out-of-band if you care about that.
