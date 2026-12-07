@@ -67,7 +67,6 @@ func (a *Agent) ExplainJSON(w io.Writer, vmid int) error {
 		rep.Error = config.RedactCred(err.Error())
 	}
 	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
 	if encErr := enc.Encode(rep); encErr != nil {
 		return encErr
 	}

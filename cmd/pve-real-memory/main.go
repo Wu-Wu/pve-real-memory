@@ -121,7 +121,6 @@ func main() {
 				rep.Sources = svc.SourcesJSON(svc.CollectSources(cfg, paths.PVEQemuConfDir, time.Now()))
 			}
 			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
 			if err := enc.Encode(rep); err != nil {
 				fatal("status", err)
 			}

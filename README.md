@@ -98,12 +98,13 @@ in-guest command), the raw payload, the arithmetic behind the number,
 and the override file with its verdict against the hook TTL. When the
 GUI shows a stale figure, this tells you which stage went wrong.
 
-`status --json` and `explain --json` emit the same information as
-JSON on stdout — machine-stable `state` enums (`fresh`,
-`stale-running`, `expired-stopped`, `disabled`, …) for alerting, and
-failures carried in the payload with a non-zero exit code, so a cron
-job can `jq` a verdict out of `ssh node pve-real-memory status --json`
-without parsing a table.
+`status --json` and `explain --json` emit the same information as one
+compact JSON line on stdout (pretty-print with `jq` when reading by
+hand) — machine-stable `state` enums (`fresh`, `stale-running`,
+`expired-stopped`, `disabled`, …) for alerting, and failures carried in
+the payload with a non-zero exit code, so a cron job can `jq` a verdict
+out of `ssh node pve-real-memory status --json` without parsing a
+table.
 
 Remove it:
 
