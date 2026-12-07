@@ -1,0 +1,37 @@
+name: Feature request
+description: Something the tool should do differently
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: >-
+        What you are trying to do and where the tool stops helping.
+        A concrete symptom ("Talos nodes on a custom meminfo port
+        need manual pinning") beats a category ("support more OSes").
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: >-
+        The command(s) you would run and what they would print.
+        Config example welcome if it is a config feature.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds in place, other tools, why they fall short.
+    validations:
+      required: false
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Help wanted
+      options:
+        - label: I am willing to send a pull request for this
+          required: false
