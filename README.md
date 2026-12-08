@@ -36,18 +36,22 @@ One static Go binary per Proxmox node plus one YAML config:
    | `ssh` | Linux, FreeBSD | `cat /proc/meminfo` / `sysctl` with strict host-key pinning, per-VM user/port/key |
    | `http` | Talos Linux | [`meminfo-service`](https://github.com/Wu-Wu/meminfo-service) extension endpoint `http://<node>:1027/meminfo` |
 
-   The math follows each guest's own notion of "used": Linux —
-   `MemTotal − MemAvailable` (cache is not "used"); FreeBSD —
-   `(active + wired) × page_size`; Windows — `TotalVisibleMemorySize −
-   FreePhysicalMemory` from `Get-CimInstance Win32_OperatingSystem`
-   (PowerShell; `wmic` is gone from current Windows 11 builds); Talos —
-   the endpoint's own numbers.
 3. **Visibility** — the hook lives inside `vmstatus()` itself, which
    `pveproxy` evaluates on every `status/current` call, so the GUI
    reflects changes within its normal 1–2 s polling; RRD graphs follow
    `pvestatd`'s next collection. Because pveproxy pre-forks its workers,
    installs and repairs restart `pvestatd`, `pvedaemon` and `pveproxy`
    together.
+4. **Used math** — every OS measures "used" its own way; the collector
+   follows the guest's definition, never a host-side guess (the
+   common thread: page cache is not "used"):
+
+   | OS | OS-specific math |
+   |---|---|
+   | Linux | `MemTotal − MemAvailable` |
+   | FreeBSD | `(active + wired) × page_size` |
+   | Windows | `TotalVisibleMemorySize − FreePhysicalMemory` from `Get-CimInstance Win32_OperatingSystem` (PowerShell; `wmic` is gone from current Windows 11 builds) |
+   | Talos | the meminfo endpoint's own numbers |
 
 ## Deploy
 
