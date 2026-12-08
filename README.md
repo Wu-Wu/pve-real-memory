@@ -51,7 +51,7 @@ One static Go binary per Proxmox node plus one YAML config:
    | Linux | `MemTotal − MemAvailable` |
    | FreeBSD | `(active + wired) × page_size` |
    | Windows | `TotalVisibleMemorySize − FreePhysicalMemory` from `Get-CimInstance Win32_OperatingSystem` (PowerShell; `wmic` is gone from current Windows 11 builds) |
-   | Talos | the meminfo endpoint's own numbers |
+   | Talos | the endpoint's own numbers: its `used` if it reports one, otherwise `total − avail` — as on Linux |
 
 ## Deploy
 
