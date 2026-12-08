@@ -29,14 +29,19 @@ One static Go binary per Proxmox node plus one YAML config:
    data ages out on its own and nothing survives a reboot.
 2. **Daemon** — fetches real usage from every VM (5 s cadence, parallel)
    over the best transport:
+
    | transport | guests | what runs where |
    |---|---|---|
    | `qga` | Linux, FreeBSD, Windows, Talos (detected → endpoint-based) | `guest-exec` via `/run/qemu-server/<vmid>.qga` (resync-framed, collision-safe) |
    | `ssh` | Linux, FreeBSD | `cat /proc/meminfo` / `sysctl` with strict host-key pinning, per-VM user/port/key |
    | `http` | Talos Linux | [`meminfo-service`](https://github.com/Wu-Wu/meminfo-service) extension endpoint `http://<node>:1027/meminfo` |
-   Windows uses PowerShell `Get-CimInstance Win32_OperatingSystem`
-   (`wmic` is gone from current Windows 11 builds).
-   Linux math is `MemTotal − MemAvailable` — cache is not "used".
+
+   The math follows each guest's own notion of "used": Linux —
+   `MemTotal − MemAvailable` (cache is not "used"); FreeBSD —
+   `(active + wired) × page_size`; Windows — `TotalVisibleMemorySize −
+   FreePhysicalMemory` from `Get-CimInstance Win32_OperatingSystem`
+   (PowerShell; `wmic` is gone from current Windows 11 builds); Talos —
+   the endpoint's own numbers.
 3. **Visibility** — the hook lives inside `vmstatus()` itself, which
    `pveproxy` evaluates on every `status/current` call, so the GUI
    reflects changes within its normal 1–2 s polling; RRD graphs follow
