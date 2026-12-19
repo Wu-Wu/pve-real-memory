@@ -35,6 +35,7 @@ func Fetch(o Options) (string, error) {
 	client := &http.Client{
 		Timeout: o.Timeout,
 		Transport: &http.Transport{
+			//nolint:gosec // opt-in mode for self-signed meminfo endpoints (config `insecure: true`)
 			TLSClientConfig:     &tls.Config{InsecureSkipVerify: o.Insecure},
 			DialContext:         (&net.Dialer{Timeout: o.Timeout}).DialContext,
 			DisableKeepAlives:   true,
@@ -58,7 +59,7 @@ func Fetch(o Options) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("http fetch %s: %w", o.URL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Hard cap: a broken endpoint must not balloon the daemon.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))

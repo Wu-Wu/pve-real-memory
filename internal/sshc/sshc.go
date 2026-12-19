@@ -72,17 +72,17 @@ func Run(o Options, cmd string) (string, error) {
 
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return "", fmt.Errorf("ssh handshake %s: %w", addr, err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	client := ssh.NewClient(c, chans, reqs)
 
 	session, err := client.NewSession()
 	if err != nil {
 		return "", fmt.Errorf("ssh session: %w", err)
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	var stdout, stderr bytes.Buffer
 	session.Stdout = &stdout
@@ -96,6 +96,7 @@ func Run(o Options, cmd string) (string, error) {
 
 func (o Options) hostKeyCallback() ssh.HostKeyCallback {
 	if !o.Strict {
+		//nolint:gosec // deliberate opt-out: only reachable when strict host key checks are disabled
 		return ssh.InsecureIgnoreHostKey()
 	}
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
@@ -183,7 +184,7 @@ func TrustHost(o Options) (string, error) {
 		return "", fmt.Errorf("ssh dial %s: %w", addr, err)
 	}
 	if client != nil {
-		client.Close()
+		_ = client.Close()
 	}
 	if captured == nil {
 		return "", errors.New("no host key captured")
@@ -196,6 +197,7 @@ func TrustHost(o Options) (string, error) {
 }
 
 func appendKnownHost(path, line string) error {
+	//nolint:gosec // known_hosts lives beside the OpenSSH files; modes follow OpenSSH's own
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -203,11 +205,12 @@ func appendKnownHost(path, line string) error {
 	if strings.Contains(string(raw), line) {
 		return nil // already trusted
 	}
+	//nolint:gosec // known_hosts is OpenSSH's own file format, mode included
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, err = fmt.Fprintf(f, "%s\n", line)
 	return err
 }
@@ -243,6 +246,7 @@ func ForgetHost(knownHostsPath, host string, port int) (int, error) {
 		return 0, nil
 	}
 	tmp := knownHostsPath + ".tmp"
+	//nolint:gosec // rewritten known_hosts keeps OpenSSH's own 0644 mode
 	if err := os.WriteFile(tmp, []byte(strings.Join(kept, "\n")+"\n"), 0o644); err != nil {
 		return 0, err
 	}

@@ -322,7 +322,7 @@ func (e *Engine) writeVerified(original, updated []byte) error {
 		if err := e.Verifier(e.Path); err != nil {
 			// revert
 			if rerr := writeAtomic(e.Path, original, info.Mode()); rerr != nil {
-				return fmt.Errorf("verify failed (%v) and revert failed (%v): MANUAL CHECK REQUIRED", err, rerr)
+				return fmt.Errorf("verify failed (%w) and revert failed (%w): MANUAL CHECK REQUIRED", err, rerr)
 			}
 			return fmt.Errorf("patch rejected by syntax check: %w", err)
 		}
@@ -337,7 +337,7 @@ func writeAtomic(path string, content []byte, mode os.FileMode) error {
 		return err
 	}
 	if err := os.Chmod(tmp, mode); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, path)

@@ -16,7 +16,6 @@ import (
 // fakeAgent mimics qemu-guest-agent JSONL framing, including the
 // guest-sync-delimited 0xFF sentinel and stale-byte emission.
 type fakeAgent struct {
-	t          *testing.T
 	dir        string
 	stale      string // bytes emitted before the first sync reply
 	closeFast  bool   // immediately close every connection

@@ -187,6 +187,7 @@ func Install(o *Ops) error {
 
 	// config
 	if _, err := os.Stat(o.Layout.ConfigFile); err != nil {
+		//nolint:gosec // /etc config template: world-readable node convention
 		if err := os.WriteFile(o.Layout.ConfigFile, []byte(ConfigTemplate), 0o644); err != nil {
 			return err
 		}
@@ -217,6 +218,7 @@ func Install(o *Ops) error {
 	}
 
 	// unit + apt hook
+	//nolint:gosec // /etc/systemd and /etc/apt dirs are world-readable by node convention
 	if err := os.MkdirAll(filepath.Dir(o.Layout.UnitFile), 0o755); err != nil {
 		return err
 	}
@@ -224,12 +226,15 @@ func Install(o *Ops) error {
 	if o.Layout.ConfigPath != "" && o.Layout.ConfigPath != paths.ConfigFile {
 		unitArgs = "run --config " + o.Layout.ConfigPath
 	}
+	//nolint:gosec // systemd unit files are world-readable by systemd convention
 	if err := os.WriteFile(o.Layout.UnitFile, []byte(UnitFile(o.Layout.BinaryPath, unitArgs)), 0o644); err != nil {
 		return err
 	}
+	//nolint:gosec // /etc/apt/apt.conf.d is world-readable by node convention
 	if err := os.MkdirAll(filepath.Dir(o.Layout.AptHookFile), 0o755); err != nil {
 		return err
 	}
+	//nolint:gosec // apt hook files are world-readable by node convention
 	if err := os.WriteFile(o.Layout.AptHookFile, []byte(AptHook(o.Layout.BinaryPath)), 0o644); err != nil {
 		return err
 	}
@@ -390,6 +395,7 @@ func EnsureKey(path string) (pub string, created bool, err error) {
 		return "", false, err
 	}
 	line := string(ssh.MarshalAuthorizedKey(sshPub))
+	//nolint:gosec // an SSH public key is public by definition
 	if err := os.WriteFile(path+".pub", []byte(line), 0o644); err != nil {
 		return "", false, err
 	}

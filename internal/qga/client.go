@@ -136,7 +136,7 @@ func (r *Runner) dial(vmid int, deadline time.Time) (*session, error) {
 func retryableDial(err error) bool {
 	var se *net.OpError
 	if errors.As(err, &se) {
-		if se.Err == os.ErrPermission {
+		if errors.Is(se.Err, os.ErrPermission) {
 			return false
 		}
 		return true // refused usually means chardev slot busy; retry once
@@ -144,9 +144,9 @@ func retryableDial(err error) bool {
 	return true
 }
 
-func (s *session) setDeadline(t time.Time) { s.conn.SetDeadline(t) }
+func (s *session) setDeadline(t time.Time) { _ = s.conn.SetDeadline(t) }
 
-func (s *session) close() { s.conn.Close() }
+func (s *session) close() { _ = s.conn.Close() }
 
 // closedConn reports the shapes a peer disconnect takes across platforms:
 // the usual "chardev slot held by another client" collision.
