@@ -50,7 +50,7 @@ func TestApplyInsertsAfterAnchorBeforeReturn(t *testing.T) {
 			ai := strings.Index(got, anchorPrimary)
 			bi := strings.Index(got, BeginMarker)
 			ri := strings.LastIndex(got, "return $res;")
-			if !(ai < bi && bi < ri) {
+			if ai >= bi || bi >= ri {
 				t.Fatalf("order wrong: anchor=%d begin=%d return=%d", ai, bi, ri)
 			}
 			// Indent must match the return line's indent.

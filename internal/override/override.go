@@ -22,6 +22,7 @@ func New(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create override dir: %w", err)
 	}
+	//nolint:gosec // 0700 dir, not a file: already root-only, tighter than gosec's dir advice
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, err
 	}

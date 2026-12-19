@@ -47,6 +47,11 @@ jobs:
       - name: test
         run: go test -count=1 ./...
 
+      # golangci-lint from .golangci.yml (standard + bodyclose/errorlint/gosec);
+      # the image is pinned in the Makefile, docker ships with the runner.
+      - name: lint
+        run: make lint
+
   build:
     strategy:
       fail-fast: false   # a failure in one arch must not cancel the other

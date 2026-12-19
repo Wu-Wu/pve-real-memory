@@ -66,15 +66,18 @@ type Lock struct {
 
 // AcquireLock takes a non-blocking exclusive flock.
 func AcquireLock(path string) (*Lock, error) {
+	//nolint:gosec // /var/{lib,lock} state dirs follow node conventions; the
+	// lock file only carries flock, no data.
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
+	//nolint:gosec // flock-only lock file, holds no data
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err
 	}
 	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		f.Close()
+		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, fmt.Errorf("another pve-real-memory operation holds %s", path)
 		}
@@ -85,6 +88,6 @@ func AcquireLock(path string) (*Lock, error) {
 
 // Release drops the lock.
 func (l *Lock) Release() {
-	unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
-	l.f.Close()
+	_ = unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
+	_ = l.f.Close()
 }

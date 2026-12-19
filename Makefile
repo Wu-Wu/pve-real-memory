@@ -11,7 +11,9 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 IMAGE ?= golang:1.26
+LINT_IMAGE ?= golangci/golangci-lint:v2.16.0
 # go 1.26 module needs a matching toolchain image; pin if you bump go.mod.
+# The lint image must be built with Go >= the go.mod directive too.
 DOCKER ?= docker
 SRC := $(shell pwd)
 
@@ -22,7 +24,7 @@ RUN := $(DOCKER) run --rm $(GOFLAGS_ENV) \
 	-v prm-gomod:/go/pkg/mod -v prm-gocache:/root/.cache/go-build \
 	$(IMAGE)
 
-.PHONY: all build build-local test vet fmt tidy cover shell clean image version tag
+.PHONY: all build build-local test vet fmt lint tidy cover shell clean image version tag
 
 all: build
 
@@ -63,6 +65,10 @@ test:
 
 vet:
 	$(RUN) go vet ./...
+
+## lint: golangci-lint (config in .golangci.yml)
+lint:
+	$(DOCKER) run --rm -v $(SRC):/src -w /src $(LINT_IMAGE) golangci-lint run ./...
 
 fmt:
 	$(RUN) gofmt -l -w /src

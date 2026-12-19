@@ -156,7 +156,7 @@ func (p Paths) Restore() (msg string, noop bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("%s is not a valid backup archive: %w", p.BackupFile, err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 
 	tr := tar.NewReader(zr)
 	var restored, hadAny int
@@ -183,7 +183,7 @@ func (p Paths) Restore() (msg string, noop bool, err error) {
 		if rerr != nil {
 			return "", false, rerr
 		}
-		mode := fs.FileMode(hdr.Mode).Perm()
+		mode := fs.FileMode(hdr.Mode & 0o777) // mask first: no int64->FileMode overflow
 		if mode == 0 {
 			mode = 0o600
 		}
@@ -267,6 +267,7 @@ func (p Paths) Purge(force bool) (msg string, noop bool, err error) {
 // run can never leave a half-written file behind.
 func atomicWrite(name string, data []byte, mode fs.FileMode) error {
 	dir := filepath.Dir(name)
+	//nolint:gosec // PVE node config dirs are world-readable by node convention
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
 	}
@@ -275,17 +276,17 @@ func atomicWrite(name string, data []byte, mode fs.FileMode) error {
 		return fmt.Errorf("create temp in %s: %w", dir, err)
 	}
 	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
+	defer func() { _ = os.Remove(tmpName) }() // no-op after a successful rename
 	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return fmt.Errorf("chmod temp: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", tmpName, err)
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return fmt.Errorf("sync %s: %w", tmpName, err)
 	}
 	if err := tmp.Close(); err != nil {
