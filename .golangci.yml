@@ -1,0 +1,36 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+  settings:
+    errcheck:
+      # Human-facing output writers: a failed print to stdout/progress log
+      # (EPIPE from `| head`, closed journal stream) is not an operational
+      # failure; file- and socket-writing Fprintf calls check their error.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        # Paths (VM overrides, config, backups, known_hosts) come from
+        # operator configuration on the PVE node, never from request input,
+        # so "file inclusion via variable" and its taint sibling do not
+        # apply. The one externally-influenced path — names inside our own
+        # backup archives — is guarded explicitly (refusing unsafe entry).
+        - G304
+        - G703
+        # Every exec here is argv-array form (no shell): perl via LookPath
+        # on a path we wrote, systemctl with verbs we build ourselves.
+        - G204
+  exclusions:
+    rules:
+      # Test fixtures legitimately use unchecked cleanup calls, world-readable
+      # temp files and hard-coded hashes/keys; production stays strict.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
