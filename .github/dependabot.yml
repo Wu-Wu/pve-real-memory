@@ -1,0 +1,26 @@
+# Keep the Go modules and the CI workflow actions fresh. Each ecosystem
+# gets one grouped PR per week; the existing CI (gofmt/vet/test plus the
+# both-arch build) gates every bump exactly like any other PR.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      github-actions:
+        patterns:
+          - "*"
